@@ -391,6 +391,7 @@ const WEATHER_URL =
     "relative_humidity_2m," +
     "wind_speed_10m," +
     "weather_code," +
+    "cloud_cover," +
     "is_day" +
 
     "&hourly=" +
@@ -463,7 +464,7 @@ function weatherDescription(code) {
         case 73:
         case 75:
         case 77:
-            return "clear";
+            return "Snow";
 
         case 80:
         case 81:
@@ -472,7 +473,7 @@ function weatherDescription(code) {
 
         case 85:
         case 86:
-            return "clear Showers";
+            return "Snow Showers";
 
         case 95:
         case 96:
@@ -879,6 +880,54 @@ function formatForecastTime(timeString) {
 
 
 /****************************************************************
+    OBSERVED SKY (National Weather Service, Burlington airport)
+
+    Returns a weather code, or null if there is no usable
+    reading from the last 90 minutes.
+****************************************************************/
+
+async function observedCode() {
+
+    try {
+
+        const response = await fetch(
+            "https://api.weather.gov/stations/KBTV/observations/latest",
+            { signal: AbortSignal.timeout(8000), cache: "no-store" }
+        );
+
+        if(!response.ok) return null;
+
+        const obs = (await response.json()).properties;
+
+        if(Date.now() - Date.parse(obs.timestamp) > 90 * 60 * 1000) return null;
+
+        const text = (obs.textDescription || "")
+            .toLowerCase()
+            .replace(/(showers|fog|thunderstorms?) in( the)? vicinity/g, "");
+
+        if(text.includes("thunder")) return 95;
+        if(text.includes("freezing rain")) return 66;
+        if(text.includes("snow")) return 73;
+        if(text.includes("drizzle")) return 51;
+        if(text.includes("rain")) return 63;
+        if(text.includes("fog") || text.includes("mist")) return 45;
+
+        /* Sky cover: use the heaviest cloud layer */
+        const rank = { SKC: 0, CLR: 0, FEW: 1, SCT: 2, BKN: 3, OVC: 3, VV: 3 };
+
+        const layers = (obs.cloudLayers || [])
+            .map(layer => rank[layer.amount])
+            .filter(value => value !== undefined);
+
+        return layers.length ? Math.max(...layers) : null;
+
+    } catch(e) {
+        return null;
+    }
+}
+
+
+/****************************************************************
     WEATHER UPDATE
 ****************************************************************/
 
@@ -952,14 +1001,25 @@ async function updateWeather() {
             happening RIGHT NOW.
         ************************************************/
 
-        setBackgroundVideo(
+        const seenCode =
+            await observedCode();
 
-            chooseVideo(
-                currentCode,
-                currentIsDay
-            )
+        let skyCode =
+            seenCode ?? currentCode;
 
-        );
+        /* The airport sensor can miss high cloud, so a heavy
+           model cloud cover overrides a clear-to-partly reading */
+        if(skyCode <= 2 && current.cloud_cover >= 85) {
+            skyCode = 3;
+        }
+
+        const videoPath =
+            chooseVideo(skyCode, currentIsDay);
+
+        setBackgroundVideo(videoPath);
+
+        console.log("airport", seenCode, "model", currentCode,
+            "cloud", current.cloud_cover, "video", videoPath);
 
 
         /************************************************
@@ -1009,8 +1069,9 @@ async function updateWeather() {
         }
 
 
-        const forecastCode =
-            daily.weather_code[dayIndex];
+        /************************************************
+            DAILY HIGH, LOW AND PRECIPITATION
+        ************************************************/
 
         const forecastHigh =
             Math.round(
@@ -1028,7 +1089,49 @@ async function updateWeather() {
 
         /************************************************
             QUADRANT I
-            TODAY / TOMORROW FORECAST
+            CONDITION FROM HOURLY FORECAST
+
+            Use the most frequent hourly weather
+            code for the selected forecast date.
+
+            This avoids relying on the daily summary
+            code when it conflicts with the hourly
+            forecast for most of the day.
+        ************************************************/
+
+        const selectedDate =
+            daily.time[dayIndex];
+
+        const dayCodes =
+            data.hourly.weather_code.filter(
+                (code, i) =>
+                    data.hourly.time[i].startsWith(
+                        selectedDate
+                    )
+            );
+
+        const counts = {};
+
+        dayCodes.forEach(code => {
+            counts[code] =
+                (counts[code] || 0) + 1;
+        });
+
+        const forecastCode =
+            dayCodes.length > 0
+                ? Number(
+                    Object.keys(counts).reduce(
+                        (a, b) =>
+                            counts[a] >= counts[b]
+                                ? a
+                                : b
+                    )
+                )
+                : daily.weather_code[dayIndex];
+
+
+        /************************************************
+            DISPLAY QUADRANT I
         ************************************************/
 
         document.getElementById(
