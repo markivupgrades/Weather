@@ -58,8 +58,13 @@ html, body {
    ============================================================ */
 
 #layout {
-    width: 100vw;
-    height: 100vh;
+    /* Drawn as a 3:2 page, then scaled to fit the screen */
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1920px;
+    height: 1280px;
+    transform: translate(-50%, -50%) scale(var(--fit, 1));
 
     display: grid;
 
@@ -86,7 +91,7 @@ html, body {
 }
 
 #temp {
-    font-size: 22vw;
+    font-size: 422px;
 
     font-weight: 700;
 
@@ -217,8 +222,6 @@ html, body {
 
     border-radius: 20px;
 
-    backdrop-filter: blur(3px);
-
     display: flex;
 
     flex-direction: column;
@@ -229,25 +232,25 @@ html, body {
 }
 
 .hourTime {
-    font-size: 1.9rem;
+    font-size: 2.2rem;
 
     font-weight: bold;
 }
 
 .hourIcon {
-    font-size: 3.5rem;
+    font-size: 4.05rem;
 
     line-height: 1;
 }
 
 .hourTemp {
-    font-size: 2.3rem;
+    font-size: 2.65rem;
 
     font-weight: bold;
 }
 
 .hourPop {
-    font-size: 1.2rem;
+    font-size: 1.45rem;
 
     color: #dddddd;
 }
@@ -1291,5 +1294,13 @@ setInterval(
 
 </script>
 
+<script>
+function fitLayout() {
+    document.documentElement.style.setProperty(
+        "--fit", Math.min(innerWidth / 1920, innerHeight / 1280));
+}
+addEventListener("resize", fitLayout);
+fitLayout();
+</script>
 </body>
 </html>
